@@ -1,0 +1,32 @@
+name: Publicar Shorts
+on:
+  schedule:            # UTC. Em Brasília: 6h40, 11h40, 18h40 e uma segunda chance depois
+    - cron: "40 9,14,21 * * *"
+    - cron: "25 10,15,22 * * *"
+  workflow_dispatch:
+    inputs:
+      acao:
+        type: choice
+        options: [validar, contas, publicar]
+        default: validar
+permissions:
+  contents: write
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name "robo-shorts"
+          git config user.email "robo-shorts@users.noreply.github.com"
+      - run: python3 robo.py "$ACAO"
+        env:
+          ACAO: ${{ inputs.acao || 'publicar' }}
+          MODO: ${{ vars.MODO || 'teste' }}
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          THREADS_TOKEN: ${{ secrets.THREADS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
