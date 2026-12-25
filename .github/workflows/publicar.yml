@@ -7,8 +7,11 @@ on:
     inputs:
       acao:
         type: choice
-        options: [validar, contas, publicar]
+        options: [validar, contas, publicar, procurar, repostar]
         default: validar
+      repostar:
+        description: "Para procurar e repostar: número|dia|trecho da legenda"
+        default: ""
 permissions:
   contents: write
 concurrency:
@@ -26,6 +29,7 @@ jobs:
       - run: python3 robo.py "$ACAO"
         env:
           ACAO: ${{ inputs.acao || 'publicar' }}
+          REPOSTAR: ${{ inputs.repostar }}
           MODO: ${{ vars.MODO || 'teste' }}
           IG_USER_ID: ${{ vars.IG_USER_ID }}
           IG_TOKEN: ${{ secrets.IG_TOKEN }}

@@ -3,6 +3,8 @@
 
   python robo.py validar    confere todos os arquivos de posts/ (não usa a internet)
   python robo.py publicar   publica o que está na hora (só publica se MODO=real)
+  python robo.py procurar   acha no Instagram o Reel indicado em REPOSTAR, sem publicar
+  python robo.py repostar   leva esse Reel ao Facebook
   python robo.py contas     confere as chaves e a conta, sem publicar
 """
 import glob, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
@@ -211,10 +213,10 @@ def conferir_facebook():
     return p["name"]
 
 
-def preparar_facebook(post):
+def preparar_facebook(post, video=None):
     """Envia o arquivo à Página. Ainda não publica."""
     p = pagina()
-    video = baixar(post["numero"])
+    video = video or baixar(post["numero"])
     ini = api("facebook", "POST", f"{p['id']}/video_reels", _chave=p["access_token"],
               upload_phase="start")
     destino = ini["upload_url"]
@@ -333,6 +335,49 @@ def publicar():
     return falhas
 
 
+def reel_do_instagram(dia, trecho):
+    """O único Reel daquele dia (Brasília) cuja legenda tem o trecho."""
+    uid = conta("instagram")
+    itens = api("instagram", "GET", f"{uid}/media", limit=50,
+                fields="id,caption,media_type,media_url,timestamp,permalink")["data"]
+    br = timezone(timedelta(hours=-3))
+    achados = []
+    for m in itens:
+        q = datetime.strptime(m["timestamp"], "%Y-%m-%dT%H:%M:%S%z").astimezone(br)
+        if m["media_type"] == "VIDEO" and q.date().isoformat() == dia:
+            print(f"no Instagram: {q:%d/%m %H:%M} {m['permalink']} | "
+                  f"{m.get('caption', '')[:90]!r}")
+            if trecho.lower() in m.get("caption", "").lower():
+                achados.append(m)
+    if len(achados) != 1:
+        raise Erro(f"esperava 1 Reel e achei {len(achados)}")
+    if not achados[0].get("media_url"):
+        raise Erro("o Instagram não liberou o arquivo deste Reel")
+    return achados[0]
+
+
+def repostar(so_ver):
+    """Leva ao Facebook um Reel que já saiu no Instagram (REPOSTAR='1|2026-12-24|Nobel')."""
+    n, dia, trecho = os.environ["REPOSTAR"].split("|")
+    estado = ler_estado()
+    if "facebook" in estado.get(n, {}):
+        raise Erro(f"Nº {n}: já foi enviado ao Facebook")
+    m = reel_do_instagram(dia, trecho)
+    if so_ver:
+        print("legenda completa:\n" + m["caption"])
+        return
+    with urllib.request.urlopen(m["media_url"], timeout=300) as r:
+        video = r.read()
+    p, vid = preparar_facebook({"numero": int(n)}, video)
+    estado.setdefault(n, {})["facebook"] = {"situacao": "enviando"}
+    gravar(estado, f"Nº {n}: enviando ao facebook")
+    mid = concluir_facebook(p, vid, m["caption"])
+    estado[n]["facebook"] = {"situacao": "publicado", "id": mid,
+                             "em": agora().isoformat(timespec="seconds")}
+    gravar(estado, f"Nº {n}: publicado no facebook")
+    print(f"Nº {n} publicado no facebook: https://www.facebook.com/reel/{mid}")
+
+
 def main():
     acao = sys.argv[1] if len(sys.argv) > 1 else "validar"
     if acao == "validar":
@@ -351,6 +396,12 @@ def main():
                 falhas.append(str(e))
     elif acao == "publicar":
         falhas = publicar()
+    elif acao in ("procurar", "repostar"):
+        falhas = []
+        try:
+            repostar(acao == "procurar")
+        except (Erro, KeyError, OSError) as e:
+            falhas.append(str(e) if isinstance(e, Erro) else type(e).__name__)
     else:
         sys.exit(__doc__)
     for f in falhas:
