@@ -142,4 +142,9 @@ elif c=="delete-asset": os.remove(f+a[3])
         self.assertEqual(r.returncode,1); self.assertFalse([c for c in Meta.chamadas if "/yt" in c[0]])
     def test_youtube_sem_titulo(self):
         self.post(timedelta(0),redes=["youtube"]); self.assertIn("titulo",self.roda("validar").stdout)
+    def test_refresh_colado_inteiro(self):
+        import importlib.util, unittest.mock as um
+        sp=importlib.util.spec_from_file_location("robo2",ROBO); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+        for v in ("1//0abc-D_e",' 1//0abc-D_e\n','{\n  "access_token": "ya29.x",\n  "refresh_token": "1//0abc-D_e",\n "scope": "https://www"}',"{'refresh_token': '1//0abc-D_e'}"):
+            with um.patch.dict(os.environ,{"YT_REFRESH_TOKEN":v}): self.assertEqual(m.chave_renovacao(),"1//0abc-D_e")
 unittest.main()

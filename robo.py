@@ -289,12 +289,24 @@ def google(url, dados=None, chave=None, metodo=None, **cab):
         raise Erro(f"youtube: sem resposta válida ({type(e).__name__})") from None
 
 
+def chave_renovacao():
+    """Aceita só a chave ou a resposta inteira do Google colada no segredo."""
+    texto = os.environ["YT_REFRESH_TOKEN"].strip()
+    m = re.search(r'"refresh_token"\s*:\s*"([^"]+)"', texto) or re.search(r"1//[\w-]+", texto)
+    achada = (m.group(m.lastindex or 0) if m else texto).replace("\\/", "/")
+    if achada != texto and os.environ.get("GITHUB_ACTIONS"):
+        print(f"::add-mask::{achada}")        # o GitHub esconde a chave no registro
+    os.environ["YT_REFRESH_TOKEN"] = achada
+    return achada
+
+
 def canal_youtube():
     """Chave de curta duração e nome do canal; confere se é o canal certo."""
     falta = [k for k in YT_CHAVES if not os.environ.get(k)]
     if falta:
         raise Erro(f"youtube: falta {', '.join(falta)}")
-    ident, segredo, renovar = (os.environ[k] for k in YT_CHAVES)
+    ident, segredo = (os.environ[k].strip() for k in YT_CHAVES[:2])
+    renovar = chave_renovacao()
     _, t = google(YT_TOKEN, urllib.parse.urlencode({
         "client_id": ident, "client_secret": segredo, "refresh_token": renovar,
         "grant_type": "refresh_token"}).encode())
