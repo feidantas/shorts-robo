@@ -19,6 +19,12 @@ O nº 1 já saiu nas quatro redes.
 - Threads (primeiro: nº 25, 8/1, 12h) e Instagram (primeiro: nº 44, 14/1, 19h).
 - Envio ao YouTube (primeiro: nº 85, 28/1, 12h).
 
+## Shorts novos
+Há mais Shorts em produção, e todos entram no robô (85 em diante, nas quatro redes). O calendário de Shorts manda: número, data e horário vêm sempre dele.
+1. Pôr o vídeo no release em rascunho `fila-videos`, com o número no começo do nome. Nunca publicar esse release.
+2. Criar `posts/NNN.json` com a data e a hora do calendário, `titulo`, legendas com os créditos e `tags`.
+3. Rodar `python3 robo.py validar` e mostrar as legendas ao Fernando antes de enviar.
+
 ## A fazer
 - Até 28/1: pôr na fila do 85 em diante, com `youtube` nas redes, `titulo`, `legenda_youtube` e `tags`. Datas e temas vêm do calendário de Shorts.
 - Por volta de 23/2/2027: renovar a chave do Threads (`THREADS_TOKEN`), que dura 60 dias.
