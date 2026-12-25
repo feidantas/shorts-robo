@@ -1,0 +1,26 @@
+# Estado do projeto (25/12/2026)
+
+O robô está ligado (`MODO` = `real`). Como ele funciona está no `README.md`.
+
+| Rede | Agendados à mão | Robô |
+|---|---|---|
+| Instagram | 2 a 43, 50 e 51 | 44 a 49 e 52 a 84 |
+| Threads | 2 a 24, 37 e 40 | 25 a 36, 38, 39 e 41 a 84 |
+| Facebook (Página Prof. Fernando Física) | nenhum | 2 a 21 copiados do Instagram; 22 a 84 pela fila |
+| YouTube | até o 84 | do 85 em diante |
+
+O nº 1 já saiu nas quatro redes.
+
+## Testado de verdade
+- Chaves das quatro redes e um Reel no Facebook (nº 1).
+
+## Ainda só simulado
+- Tirar o vídeo da fila e publicar (primeiro: nº 22, 7/1/2027, 12h, só no Facebook).
+- Threads (primeiro: nº 25, 8/1, 12h) e Instagram (primeiro: nº 44, 14/1, 19h).
+- Envio ao YouTube (primeiro: nº 85, 28/1, 12h).
+
+## A fazer
+- Até 28/1: pôr na fila do 85 em diante, com `youtube` nas redes, `titulo`, `legenda_youtube` e `tags`. Datas e temas vêm do calendário de Shorts.
+- Por volta de 23/2/2027: renovar a chave do Threads (`THREADS_TOKEN`), que dura 60 dias.
+- Antes de pôr uma rede em um post, conferir se ele já não está agendado à mão nela.
+- Foto e capa da Página do Facebook.
