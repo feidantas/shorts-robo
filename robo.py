@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Publica os Shorts no Instagram e no Threads no horário do calendário.
+"""Publica os Shorts no Instagram, no Threads e no Facebook no horário do calendário.
 
   python robo.py validar    confere todos os arquivos de posts/ (não usa a internet)
   python robo.py publicar   publica o que está na hora (só publica se MODO=real)
   python robo.py contas     confere as chaves e a conta, sem publicar
 """
-import glob, json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import glob, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 
 PASTA = os.environ.get("PASTA", os.path.dirname(os.path.abspath(__file__)))
@@ -14,6 +14,7 @@ REAL = os.environ.get("MODO", "teste") == "real"
 CONTA = os.environ.get("CONTA", "feidantas")
 ESPERA = timedelta(minutes=25)     # começa a preparar até 25 min antes
 ATRASO = timedelta(hours=4)        # depois disso não publica sozinho: avisa
+FILA = "fila-videos"              # release em rascunho com todos os vídeos
 PAUSA = float(os.environ.get("PAUSA", "20"))
 REDES = {
     "instagram": {"base": os.environ.get("IG_BASE", "https://graph.facebook.com/v27.0"),
@@ -24,6 +25,9 @@ REDES = {
                 "chave": "THREADS_TOKEN", "id": "id", "criar": "threads",
                 "publicar": "threads_publish", "status": "status",
                 "tipo": "VIDEO", "texto": "text", "limite": 500},
+    # A Página usa a mesma chave do Instagram; não precisa de outra.
+    "facebook": {"base": os.environ.get("IG_BASE", "https://graph.facebook.com/v27.0"),
+                 "chave": "IG_TOKEN", "limite": 2200},
 }
 
 
@@ -35,19 +39,24 @@ def agora():
     return datetime.now(timezone.utc)
 
 
-def api(rede, metodo, caminho, **dados):
+def api(rede, metodo, caminho, _chave=None, _url=None, _corpo=None, **dados):
     cfg = REDES[rede]
-    chave = os.environ.get(cfg["chave"], "")
+    chave = _chave or os.environ.get(cfg["chave"], "")
     if not chave:
         raise Erro(f"{rede}: falta a chave {cfg['chave']}")
     corpo = urllib.parse.urlencode(dados)
     url = f"{cfg['base']}/{caminho}"
     if metodo == "GET" and corpo:
         url, corpo = f"{url}?{corpo}", ""
-    req = urllib.request.Request(url, corpo.encode() if metodo == "POST" else None,
-                                 {"Authorization": f"Bearer {chave}"}, method=metodo)
+    cab = {"Authorization": f"Bearer {chave}"}
+    corpo = corpo.encode() if metodo == "POST" else None
+    if _corpo is not None:         # envio do arquivo de vídeo
+        url, corpo = _url, _corpo
+        cab = {"Authorization": f"OAuth {chave}", "offset": "0",
+               "file_size": str(len(_corpo)), "Content-Type": "application/octet-stream"}
+    req = urllib.request.Request(url, corpo, cab, method=metodo)
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=60 if _corpo is None else 600) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         texto = e.read().decode(errors="replace")[:400].replace(chave, "***")
@@ -107,14 +116,131 @@ def gravar(estado, msg):
             subprocess.run(["git", *cmd], cwd=PASTA, check=True)
 
 
-def liberar_video(numero, publico):
-    """O vídeo fica num release em rascunho (oculto) e só abre na hora de publicar."""
+def gh(*args):
+    return subprocess.run(["gh", *args, "-R", os.environ["GITHUB_REPOSITORY"]],
+                          check=True, capture_output=True, text=True).stdout
+
+
+def na_fila(numero):
+    """Arquivos deste número na fila: '022_...mp4' ou '22_...mp4'."""
+    nomes = json.loads(gh("release", "view", FILA, "--json", "assets"))["assets"]
+    return [a["name"] for a in nomes
+            if re.match(rf"0*{numero}[_.]", a["name"]) and a["name"].endswith(".mp4")]
+
+
+def baixar(numero):
+    """O arquivo do vídeo, direto da fila."""
+    if os.environ.get("VIDEO_BASE"):
+        return b"video"
+    nomes = na_fila(numero)
+    if len(nomes) != 1:
+        raise Erro(f"esperava 1 vídeo na fila e achei {len(nomes)}")
+    with tempfile.TemporaryDirectory() as d:
+        gh("release", "download", FILA, "-p", nomes[0], "-D", d)
+        with open(os.path.join(d, nomes[0]), "rb") as f:
+            return f.read()
+
+
+def liberar_video(numero):
+    """Copia só este vídeo da fila oculta para um release público temporário."""
     if os.environ.get("VIDEO_BASE"):
         return f"{os.environ['VIDEO_BASE']}/{numero:03d}.mp4"
+    nomes = na_fila(numero)
+    if len(nomes) != 1:
+        raise Erro(f"esperava 1 vídeo na fila e achei {len(nomes)}")
+    recolher_video(numero)         # sobra de uma tentativa anterior
     tag, repo = f"short-{numero:03d}", os.environ["GITHUB_REPOSITORY"]
-    subprocess.run(["gh", "release", "edit", tag, "-R", repo,
-                    f"--draft={'false' if publico else 'true'}"], check=True)
+    with tempfile.TemporaryDirectory() as d:
+        gh("release", "download", FILA, "-p", nomes[0], "-D", d)
+        novo = os.path.join(d, f"{numero:03d}.mp4")
+        os.rename(os.path.join(d, nomes[0]), novo)
+        gh("release", "create", tag, novo, "-t", tag, "-n", "Temporário", "--latest=false")
     return f"https://github.com/{repo}/releases/download/{tag}/{numero:03d}.mp4"
+
+
+def recolher_video(numero):
+    """Apaga o release temporário. O vídeo continua na fila."""
+    if os.environ.get("VIDEO_BASE"):
+        return
+    tag = f"short-{numero:03d}"
+    if any(r["tagName"] == tag for r in
+           json.loads(gh("release", "list", "-L", "1000", "--json", "tagName"))):
+        gh("release", "delete", tag, "--cleanup-tag", "-y")
+
+
+def limpar(posts, estado):
+    """Apaga da fila, de vez, só os vídeos já publicados em todas as redes do post."""
+    falhas = []
+    for p in posts:
+        n = str(p["numero"])
+        feito = estado.get(n, {})
+        if feito.get("limpo") or not p["redes"] or any(
+                feito.get(r, {}).get("situacao") != "publicado" for r in p["redes"]):
+            continue
+        try:
+            recolher_video(p["numero"])
+            for nome in na_fila(p["numero"]):
+                gh("release", "delete-asset", FILA, nome, "-y")
+            feito["limpo"] = True
+            gravar(estado, f"Nº {n}: vídeo apagado do GitHub")
+            print(f"Nº {n}: espaço liberado")
+        except subprocess.CalledProcessError:
+            falhas.append(f"Nº {n}: publicado, mas não consegui apagar o vídeo do GitHub")
+    return falhas
+
+
+def pagina():
+    """A Página ligada ao Instagram do robô, com a chave dela."""
+    ig = os.environ.get("IG_USER_ID", "")
+    dados = api("facebook", "GET", "me/accounts", limit=100,
+                fields="id,name,access_token,tasks,instagram_business_account")["data"]
+    for p in dados:
+        if ig and p.get("instagram_business_account", {}).get("id") == ig:
+            if "CREATE_CONTENT" not in p.get("tasks", ["CREATE_CONTENT"]):
+                raise Erro("facebook: a chave não pode publicar nesta Página")
+            return p
+    raise Erro("facebook: a chave não enxerga a Página ligada ao Instagram")
+
+
+def conferir_facebook():
+    p = pagina()
+    dadas = [x["permission"] for x in api("facebook", "GET", "me/permissions")["data"]
+             if x.get("status") == "granted"]
+    if "pages_manage_posts" not in dadas:
+        raise Erro("facebook: falta a permissão pages_manage_posts na chave IG_TOKEN")
+    return p["name"]
+
+
+def preparar_facebook(post):
+    """Envia o arquivo à Página. Ainda não publica."""
+    p = pagina()
+    video = baixar(post["numero"])
+    ini = api("facebook", "POST", f"{p['id']}/video_reels", _chave=p["access_token"],
+              upload_phase="start")
+    destino = ini["upload_url"]
+    if not destino.startswith(os.environ.get("RUPLOAD", "https://rupload.facebook.com/")):
+        raise Erro("facebook: endereço de envio inesperado")
+    ok = api("facebook", "POST", "", _chave=p["access_token"], _url=destino, _corpo=video)
+    if not ok.get("success"):
+        raise Erro("facebook: o envio do vídeo não terminou")
+    return p, ini["video_id"]
+
+
+def concluir_facebook(p, vid, texto):
+    """Publica e só confirma quando o Facebook disser que o Reel está no ar."""
+    ok = api("facebook", "POST", f"{p['id']}/video_reels", _chave=p["access_token"],
+             video_id=vid, upload_phase="finish", video_state="PUBLISHED", description=texto)
+    if not ok.get("success"):
+        raise Erro("facebook: a Página não aceitou a publicação")
+    for _ in range(45):
+        s = api("facebook", "GET", vid, _chave=p["access_token"], fields="status")["status"]
+        fases = [s.get(f, {}).get("status") for f in ("processing_phase", "publishing_phase")]
+        if s.get("video_status") == "error" or "error" in fases:
+            raise Erro("facebook: deu erro ao processar o vídeo")
+        if fases[1] == "complete":
+            return vid
+        time.sleep(PAUSA)
+    raise Erro("facebook: enviado, mas sem confirmação")
 
 
 def conta(rede):
@@ -167,9 +293,12 @@ def publicar():
             continue
         prontos = []
         try:
-            url = liberar_video(p["numero"], True)
-            for r in faltam:
+            url = liberar_video(p["numero"])
+            for r in sorted(faltam, key=list(REDES).index):   # Facebook por último
                 try:
+                    if r == "facebook":
+                        prontos.append((r, *preparar_facebook(p)))
+                        continue
                     uid = conta(r)
                     prontos.append((r, uid, preparar(r, uid, p, url)))
                 except (Erro, KeyError) as e:
@@ -179,20 +308,28 @@ def publicar():
                 try:
                     estado.setdefault(n, {})[r] = {"situacao": "enviando"}
                     gravar(estado, f"Nº {n}: enviando ao {r}")
-                    mid = api(r, "POST", f"{uid}/{REDES[r]['publicar']}", creation_id=cid)["id"]
+                    if r == "facebook":
+                        mid = concluir_facebook(uid, cid, texto_de(p, r))
+                    else:
+                        mid = api(r, "POST", f"{uid}/{REDES[r]['publicar']}",
+                                  creation_id=cid)["id"]
                     estado[n][r] = {"situacao": "publicado", "id": mid,
                                     "em": agora().isoformat(timespec="seconds")}
                     gravar(estado, f"Nº {n}: publicado no {r}")
                     print(f"Nº {n} publicado no {r}")
                 except (Erro, KeyError) as e:
                     falhas.append(f"Nº {n}: {e} (confira na rede antes de repetir)")
+        except Erro as e:
+            falhas.append(f"Nº {n}: {e}")
         except subprocess.CalledProcessError as e:
-            falhas.append(f"Nº {n}: falhou o comando {e.cmd[0]} {e.cmd[1]}")
+            falhas.append(f"Nº {n}: falhou o comando {' '.join(e.cmd[:3])}")
         finally:
             try:
-                liberar_video(p["numero"], False)
+                recolher_video(p["numero"])
             except subprocess.CalledProcessError:
-                falhas.append(f"Nº {n}: o vídeo não voltou a ficar oculto")
+                falhas.append(f"Nº {n}: o vídeo temporário continua público; apague o release")
+    if REAL and not os.environ.get("VIDEO_BASE"):
+        falhas += limpar(posts, estado)
     return falhas
 
 
@@ -205,6 +342,9 @@ def main():
         falhas = []
         for r in REDES:
             try:
+                if r == "facebook":
+                    print(f"facebook: chave certa, Página {conferir_facebook()}")
+                    continue
                 conta(r)
                 print(f"{r}: chave certa, conta @{CONTA}")
             except (Erro, KeyError) as e:

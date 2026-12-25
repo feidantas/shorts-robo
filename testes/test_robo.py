@@ -2,16 +2,22 @@ import http.server, json, os, subprocess, sys, tempfile, threading, unittest, ur
 from datetime import datetime, timedelta, timezone
 ROBO = os.path.join(os.path.dirname(__file__), "..", "robo.py")
 class Meta(http.server.BaseHTTPRequestHandler):
-    chamadas = []; usuario = "feidantas"; falha = None
+    chamadas = []; usuario = "feidantas"; falha = None; ig = "1"; perm = "pages_manage_posts"; fase = "complete"
     def log_message(self, *a): pass
     def r(self, d, c=200):
         self.send_response(c); self.end_headers(); self.wfile.write(json.dumps(d).encode())
     def do_GET(self):
+        if "me/accounts" in self.path: return self.r({"data":[{"id":"8","name":"Outra","access_token":"x"},{"id":"7","name":"Pag","access_token":"chavepag","tasks":["CREATE_CONTENT"],"instagram_business_account":{"id":Meta.ig}}]})
+        if "me/permissions" in self.path: return self.r({"data":[{"permission":Meta.perm,"status":"granted"}]})
+        if "/v5" in self.path: return self.r({"status":{"video_status":"ready","publishing_phase":{"status":Meta.fase}}})
         self.r({"user_id":"1","id":"1","username":Meta.usuario} if "username" in self.path else {"status_code":"FINISHED","status":"FINISHED"})
     def do_POST(self):
         b = urllib.parse.parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+        if "/up/" in self.path: b = {k:self.headers[k] for k in ("Authorization","offset","file_size")}
         Meta.chamadas.append((self.path, b))
         if Meta.falha and Meta.falha in self.path: return self.r({"error":"x segredo"}, 500)
+        if "/up/" in self.path or b.get("upload_phase")==["finish"]: return self.r({"success":True})
+        if "video_reels" in self.path: return self.r({"video_id":"v5","upload_url":f"http://127.0.0.1:{self.server.server_port}/up/v5"})
         self.r({"id":"99"})
 class T(unittest.TestCase):
     @classmethod
@@ -20,15 +26,15 @@ class T(unittest.TestCase):
     @classmethod
     def tearDownClass(c): c.s.shutdown(); c.s.server_close()
     def setUp(self):
-        Meta.chamadas.clear(); Meta.usuario="feidantas"; Meta.falha=None
+        Meta.chamadas.clear(); Meta.usuario="feidantas"; Meta.falha=None; Meta.ig="1"; Meta.perm="pages_manage_posts"; Meta.fase="complete"
         self.t = tempfile.TemporaryDirectory(); self.addCleanup(self.t.cleanup); os.mkdir(self.t.name+"/posts")
     def post(self, dt, n=85, **k):
         q=(datetime.now(timezone(timedelta(hours=-3)))+dt).isoformat()
         json.dump({"numero":n,"quando":q,"redes":["instagram","threads"],"legenda":"Olá 🧲",**k}, open(f"{self.t.name}/posts/{n:03d}.json","w"))
-    def roda(self, acao="publicar", modo="real"):
+    def roda(self, acao="publicar", modo="real", video="https://v"):
         b=f"http://127.0.0.1:{self.s.server_port}"
         env={k:v for k,v in os.environ.items() if k!="GITHUB_ACTIONS"}
-        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","TH_BASE":b+"/th","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":"https://v","PAUSA":"0","NO_PROXY":"*"})
+        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","RUPLOAD":b+"/up/","TH_BASE":b+"/th","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":video,"PAUSA":"0","NO_PROXY":"*"})
     def pub(self): return [c for c in Meta.chamadas if "publish" in c[0]]
     def test_publica_uma_vez(self):
         self.post(timedelta(seconds=2)); r=self.roda(); self.assertEqual(r.returncode,0,r.stdout+r.stderr)
@@ -46,4 +52,54 @@ class T(unittest.TestCase):
     def test_texto_longo_threads(self):
         self.post(timedelta(0),legenda="a"*600); self.assertIn("limite",self.roda("validar").stdout)
         self.post(timedelta(0),legenda="a"*600,legenda_threads="curta"); self.assertEqual(self.roda("validar").returncode,0)
+    def com_gh(self, n=85):
+        """gh de mentira: guarda a fila e os releases em pastas."""
+        d=self.t.name; os.makedirs(d+"/bin"); os.makedirs(d+"/fila")
+        for x in (f"{n}_A_NARRADO.mp4","8_B.mp4","185_C.mp4"): open(f"{d}/fila/{x}","w").write("v")
+        open(d+"/bin/gh","w").write(f"""#!{sys.executable}
+import sys,os,json,shutil
+a=sys.argv[1:]; d={d!r}; open(d+"/log","a").write(" ".join(a[:3])+"\\n"); f=d+"/fila/"; s=d+"/temp"
+c=a[1]
+if c=="view": print(json.dumps({{"assets":[{{"name":x}} for x in os.listdir(f)]}}))
+elif c=="list": print(json.dumps([{{"tagName":x}} for x in (os.listdir(s) if os.path.isdir(s) else [])]))
+elif c=="download": shutil.copy(f+a[a.index("-p")+1],a[a.index("-D")+1])
+elif c=="create": assert os.path.exists(a[3]); os.makedirs(s+"/"+a[2])
+elif c=="delete": os.rmdir(s+"/"+a[2])
+elif c=="delete-asset": os.remove(f+a[3])
+"""); os.chmod(d+"/bin/gh",0o755)
+        os.environ.update(GITHUB_REPOSITORY="a/b"); self.addCleanup(os.environ.pop,"GITHUB_REPOSITORY",None)
+        velho=os.environ["PATH"]; os.environ["PATH"]=d+"/bin:"+velho; self.addCleanup(os.environ.__setitem__,"PATH",velho)
+    def fila(self): return sorted(os.listdir(self.t.name+"/fila"))
+    def temp(self): return os.listdir(self.t.name+"/temp") if os.path.isdir(self.t.name+"/temp") else []
+    def test_limpa_so_o_publicado(self):
+        self.com_gh(); self.post(timedelta(0)); self.post(timedelta(hours=5),n=8)
+        r=self.roda(video=""); self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        self.assertEqual(self.fila(),["185_C.mp4","8_B.mp4"]); self.assertEqual(self.temp(),[])
+        self.assertIn("/short-085/085.mp4",str(Meta.chamadas))
+    def test_nao_limpa_se_uma_rede_falha(self):
+        self.com_gh(); Meta.falha="threads_publish"; self.post(timedelta(0)); r=self.roda(video="")
+        self.assertEqual(r.returncode,1); self.assertEqual(len(self.fila()),3); self.assertEqual(self.temp(),[])
+    def test_teste_nao_limpa(self):
+        self.com_gh(); self.post(timedelta(0)); self.roda(modo="teste",video="")
+        self.assertEqual(len(self.fila()),3); self.assertFalse(os.path.exists(self.t.name+"/log"))
+    def test_sem_video_na_fila(self):
+        self.com_gh(); self.post(timedelta(0),n=70); r=self.roda(video="")
+        self.assertEqual(r.returncode,1); self.assertIn("achei 0",r.stdout); self.assertEqual(self.pub(),[])
+    TRES=["instagram","threads","facebook"]
+    def test_facebook_publica_e_limpa(self):
+        self.com_gh(); self.post(timedelta(0),redes=self.TRES); r=self.roda(video="")
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr); self.assertNotIn("chavepag",r.stdout+r.stderr)
+        fb=[c for c in Meta.chamadas if "video_reels" in c[0] or "/up/" in c[0]]
+        self.assertEqual([c[0] for c in fb],["/ig/7/video_reels","/up/v5","/ig/7/video_reels"])
+        self.assertEqual(fb[1][1],{"Authorization":"OAuth chavepag","offset":"0","file_size":"1"})
+        self.assertEqual(fb[2][1]["description"],["Olá 🧲"]); self.assertNotIn("85_A_NARRADO.mp4",self.fila())
+        n=len(Meta.chamadas); self.roda(video=""); self.assertEqual(len(Meta.chamadas),n)
+    def test_facebook_falha_guarda_video(self):
+        for k,v in (("ig","2"),("fase","error")):
+            with self.subTest(k):
+                self.setUp(); setattr(Meta,k,v); self.com_gh(); self.post(timedelta(0),redes=self.TRES); r=self.roda(video="")
+                self.assertEqual(r.returncode,1); self.assertEqual(len(self.pub()),2); self.assertEqual(len(self.fila()),3)
+    def test_contas(self):
+        r=self.roda("contas"); self.assertEqual(r.returncode,0,r.stdout); self.assertIn("Página Pag",r.stdout)
+        Meta.perm="outra"; self.assertIn("pages_manage_posts",self.roda("contas").stdout)
 unittest.main()

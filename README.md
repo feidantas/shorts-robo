@@ -1,18 +1,24 @@
 # Robô dos Shorts
 
-Publica os Shorts de @feidantas no Instagram e no Threads, no horário do calendário.
+Publica os Shorts de @feidantas no Instagram, no Threads e no Facebook (Reels da Página), no horário do calendário.
 
 - `posts/085.json`: número, data e hora, redes e legenda de cada Short.
-- Vídeo: release em rascunho com a tag `short-085`, arquivo `085.mp4`. Fica oculto até a hora.
+- Vídeos: todos no release em rascunho `fila-videos`, com o número no começo do nome (`22_...mp4`).
+  **Nunca publique esse release**: isso abriria todos os vídeos. Na hora, o robô copia só o vídeo da vez
+  para um release temporário `short-022` e o apaga em seguida.
+- Limpeza: depois de publicado em todas as redes do post, o vídeo é apagado da fila, sem volta.
+  Se alguma rede falhar, ele fica. Guarde os originais fora do GitHub.
 - `estado.json`: o que já saiu. É o que impede post repetido; não apague.
 - A variável `MODO` começa em teste. O robô só publica com `MODO` = `real`.
 - Chaves (Settings > Secrets and variables > Actions): `IG_TOKEN` e `THREADS_TOKEN`.
   Nunca coloque chaves em arquivos nem em conversas. A do Threads vence em 60 dias.
+- Facebook: usa a mesma `IG_TOKEN`, com a permissão `pages_manage_posts`, e acha sozinho a Página ligada ao Instagram.
+- YouTube fica fora: a API trava como privados os vídeos de projetos sem auditoria do Google.
 - Variável `IG_USER_ID`: número da conta @feidantas no Instagram.
 - Se algo falhar, a execução fica vermelha na aba Actions.
 
 Exemplo de post:
 
     {"numero": 85, "quando": "2027-01-28T12:00:00-03:00",
-     "redes": ["instagram", "threads"],
+     "redes": ["instagram", "threads", "facebook"],
      "legenda": "Texto com créditos", "legenda_threads": "Texto de até 500"}
