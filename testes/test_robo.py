@@ -43,7 +43,7 @@ class T(unittest.TestCase):
     def roda(self, acao="publicar", modo="real", video="https://v"):
         b=f"http://127.0.0.1:{self.s.server_port}"
         env={k:v for k,v in os.environ.items() if k!="GITHUB_ACTIONS"}
-        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","YT_BASE":b+"/yt","YT_TOKEN":b+"/token","YT_CLIENT_ID":"ci","YT_CLIENT_SECRET":"segredo","YT_REFRESH_TOKEN":"segredo","RUPLOAD":b+"/up/","TH_BASE":b+"/th","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":video,"PAUSA":"0","COPIA_DE":"2020-01-02T00:00:00-03:00","COPIA_ATE":"2099-01-01T00:00:00-03:00","NO_PROXY":"*"})
+        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","YT_BASE":b+"/yt","YT_TOKEN":b+"/token","YT_CLIENT_ID":"ci","YT_CLIENT_SECRET":"segredo","YT_REFRESH_TOKEN":"segredo","RUPLOAD":b+"/up/","TH_BASE":b+"/th","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":video,"PAUSA":"0","VIGIA":"0","TENTATIVAS_COPIA":"3","COPIA_DE":"2020-01-02T00:00:00-03:00","COPIA_ATE":"2099-01-01T00:00:00-03:00","NO_PROXY":"*"})
     def pub(self): return [c for c in Meta.chamadas if "publish" in c[0]]
     def test_publica_uma_vez(self):
         self.post(timedelta(seconds=2)); r=self.roda(); self.assertEqual(r.returncode,0,r.stdout+r.stderr)
@@ -147,4 +147,36 @@ elif c=="delete-asset": os.remove(f+a[3])
         sp=importlib.util.spec_from_file_location("robo2",ROBO); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
         for v in ("1//0abc-D_e",' 1//0abc-D_e\n','{\n  "access_token": "ya29.x",\n  "refresh_token": "1//0abc-D_e",\n "scope": "https://www"}',"{'refresh_token': '1//0abc-D_e'}"):
             with um.patch.dict(os.environ,{"YT_REFRESH_TOKEN":v}): self.assertEqual(m.chave_renovacao(),"1//0abc-D_e")
+    def modulo(self, **env):
+        import importlib.util, unittest.mock as um
+        b=f"http://127.0.0.1:{self.s.server_port}"
+        e={"PASTA":self.t.name,"MODO":"real","IG_BASE":b+"/ig","TH_BASE":b+"/th","RUPLOAD":b+"/up/","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":"https://v","PAUSA":"0","NO_PROXY":"*","TENTATIVAS_COPIA":"3",**env}
+        p=um.patch.dict(os.environ,e); p.start(); self.addCleanup(p.stop); os.environ.pop("GITHUB_ACTIONS",None)
+        sp=importlib.util.spec_from_file_location("robo3",ROBO); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+        rel=[datetime(2026,12,26,19,0,tzinfo=timezone.utc)]; m.INICIO=rel[0]     # 16h em Brasília
+        m.agora=lambda: rel[0]
+        class Tempo:
+            @staticmethod
+            def sleep(s): rel[0]+=timedelta(seconds=s)
+        m.time=Tempo; return m, rel
+    def test_espera_o_horario_da_copia(self):
+        m,rel=self.modulo(); u=f"http://127.0.0.1:{self.s.server_port}/arq"; quando=[]
+        real=m.copiar_do_instagram
+        def copiar():
+            quando.append(rel[0])
+            if len(quando)==3: Meta.midia=[{"id":"i3","caption":"C #shorts","media_type":"VIDEO","media_url":u,"timestamp":"2026-12-26T22:00:05+0000"}]
+            return real()
+        m.copiar_do_instagram=copiar; self.assertEqual(m.vigiar(),[])
+        self.assertEqual(quando[1],datetime(2026,12,26,22,0,1,tzinfo=timezone.utc)); self.assertEqual(len(quando),3)
+        self.assertEqual(json.load(open(self.t.name+"/estado.json"))["copias"]["i3"]["situacao"],"publicado")
+    def test_espera_post_da_fila(self):
+        m,rel=self.modulo(COPIA_DE="2020-01-01T00:00:00-03:00",COPIA_ATE="2020-01-02T00:00:00-03:00")
+        self.post(timedelta(0),n=22,redes=["threads","facebook"],quando="2026-12-26T19:00:00-03:00")
+        self.post(timedelta(0),n=23,redes=["facebook"],quando="2026-12-27T07:00:00-03:00")
+        self.assertEqual(m.vigiar(),[]); self.assertGreaterEqual(rel[0],datetime(2026,12,26,22,0,tzinfo=timezone.utc))
+        self.assertLess(rel[0],datetime(2026,12,26,22,2,tzinfo=timezone.utc)); e=json.load(open(self.t.name+"/estado.json"))
+        self.assertEqual(set(e),{"22"}); self.assertEqual(set(e["22"]),{"threads","facebook"})
+    def test_sem_nada_perto_termina(self):
+        m,rel=self.modulo(); rel[0]=m.INICIO=datetime(2026,12,27,0,0,tzinfo=timezone.utc); ini=rel[0]
+        self.assertEqual(m.vigiar(),[]); self.assertEqual(rel[0],ini)
 unittest.main()

@@ -17,6 +17,12 @@ CONTA = os.environ.get("CONTA", "feidantas")
 ESPERA = timedelta(minutes=25)     # começa a preparar até 25 min antes
 ATRASO = timedelta(hours=4)        # depois disso não publica sozinho: avisa
 ORIGINAIS = "fila-originais"      # opcional: resolução original, só para o YouTube
+# O GitHub atrasa horas para iniciar o robô. Por isso ele começa muito antes e
+# fica esperando, dentro da mesma execução, os horários das próximas horas.
+VIGIA = timedelta(minutes=float(os.environ.get("VIGIA", "240")))
+HORAS_COPIA = (7, 12, 19)            # Brasília: quando saem os Reels agendados à mão
+TENTATIVAS_COPIA = int(os.environ.get("TENTATIVAS_COPIA", "20"))
+INICIO = datetime.now(timezone.utc)
 FILA = "fila-videos"              # release em rascunho com todos os vídeos
 # Shorts 2 a 21 são agendados à mão no Instagram; a Página recebe a cópia.
 COPIA_DE = datetime.fromisoformat(os.environ.get("COPIA_DE", "2026-12-25T00:00:00-03:00"))
@@ -494,9 +500,65 @@ def copiar_do_instagram():
         feitas[m["id"]] = {"situacao": "publicado", "id": mid,
                            "em": agora().isoformat(timespec="seconds")}
         gravar(estado, "Cópia do Instagram: publicada no facebook")
-        print(f"copiado para o facebook: {titulo}")
+        print(f"copiado para o facebook: {titulo}", flush=True)
         break
     return falhas
+
+
+def tentar_copia():
+    """Uma tentativa de cópia. Devolve as falhas e se algum Reel foi copiado."""
+    def quantas():
+        return sum(c["situacao"] == "publicado"
+                   for c in ler_estado().get("copias", {}).values())
+    antes = quantas()
+    try:
+        falhas = copiar_do_instagram()
+    except (Erro, KeyError, OSError, subprocess.CalledProcessError) as e:
+        falhas = [f"cópia: {e if isinstance(e, Erro) else type(e).__name__}"]
+    return falhas, quantas() > antes
+
+
+def proximo_alvo(t):
+    """O próximo horário a esperar nesta execução: (quando acordar, é cópia?)."""
+    alvos, estado = [], ler_estado()
+    for p in ler_posts()[0]:
+        feito = estado.get(str(p["numero"]), {})
+        if p["_quando"] - ESPERA > t and any(r not in feito for r in p["redes"]):
+            alvos.append((p["_quando"] - ESPERA, False))
+    br = t.astimezone(timezone(timedelta(hours=-3)))
+    for dia in (0, 1):
+        for h in HORAS_COPIA:
+            q = (br + timedelta(days=dia)).replace(hour=h, minute=0, second=0, microsecond=0)
+            if q > t and COPIA_DE <= q < COPIA_ATE:
+                alvos.append((q, True))
+    alvos = [a for a in alvos if a[0] <= INICIO + VIGIA]
+    return min(alvos, default=None)
+
+
+def vigiar():
+    """Publica o que está na hora e espera os próximos horários."""
+    falhas = publicar()
+    if not REAL:
+        return falhas
+    if agora() < COPIA_ATE + timedelta(days=2):
+        falhas += tentar_copia()[0]
+    while alvo := proximo_alvo(agora()):
+        quando, copia = alvo
+        print(f"esperando até {quando.astimezone(timezone(timedelta(hours=-3))):%d/%m %H:%M}"
+              f" ({'cópia do Instagram' if copia else 'post da fila'})", flush=True)
+        time.sleep(max(0, (quando - agora()).total_seconds()) + 1)
+        if os.environ.get("GITHUB_ACTIONS"):   # pega mudanças feitas durante a espera
+            subprocess.run(["git", "pull", "--rebase"], cwd=PASTA, check=True)
+        if not copia:
+            falhas += publicar()
+            continue
+        for _ in range(TENTATIVAS_COPIA):      # o Reel pode demorar a aparecer
+            novas, copiou = tentar_copia()
+            if copiou:
+                break
+            time.sleep(PAUSA * 3)
+        falhas += novas
+    return list(dict.fromkeys(falhas))
 
 
 def repostar(so_ver):
@@ -544,12 +606,7 @@ def main():
             except (Erro, KeyError) as e:
                 falhas.append(str(e))
     elif acao == "publicar":
-        falhas = publicar()
-        if REAL and agora() < COPIA_ATE + timedelta(days=2):
-            try:
-                falhas += copiar_do_instagram()
-            except (Erro, KeyError, OSError) as e:
-                falhas.append(f"cópia: {e if isinstance(e, Erro) else type(e).__name__}")
+        falhas = vigiar()
     elif acao in ("procurar", "repostar"):
         falhas = []
         try:

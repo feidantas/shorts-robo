@@ -1,8 +1,7 @@
 name: Publicar Shorts
 on:
-  schedule:            # UTC. Em Brasília: 6h40, 11h40, 18h40 e uma segunda chance depois
-    - cron: "40 9,14,21 * * *"
-    - cron: "25 10,15,22 * * *"
+  schedule: # De hora em hora: o GitHub atrasa ou pula execuções. O robô espera o horário certo.
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       acao:
@@ -15,12 +14,13 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: publicar
+  # Só quem publica entra na fila; conferências não esperam o robô.
+  group: ${{ contains(fromJSON('["validar","contas","procurar"]'), inputs.acao) && format('conferir-{0}', github.run_id) || 'publicar' }}
   cancel-in-progress: false
 jobs:
   publicar:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - run: |

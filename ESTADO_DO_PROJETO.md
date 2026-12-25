@@ -31,3 +31,7 @@ Há mais Shorts em produção, e todos entram no robô (85 em diante, nas quatro
 - Por volta de 23/2/2027: renovar a chave do Threads (`THREADS_TOKEN`), que dura 60 dias.
 - Antes de pôr uma rede em um post, conferir se ele já não está agendado à mão nela.
 - Foto e capa da Página do Facebook.
+
+## Horários (25/12/2026, à noite)
+
+O nº 2 só foi ao Facebook com execução manual, porque o GitHub atrasa as execuções agendadas (mais de 5 h nesse dia). Agora o robô é chamado de hora em hora e espera, por até 4 horas, o horário certo. Falta confirmar com um caso real: nº 3, em 26/12, às 19h.

@@ -24,3 +24,9 @@ Exemplo de post:
     {"numero": 85, "quando": "2027-01-28T12:00:00-03:00",
      "redes": ["instagram", "threads", "facebook"],
      "legenda": "Texto com créditos", "legenda_threads": "Texto de até 500"}
+
+## Horários
+
+O GitHub atrasa o início das execuções agendadas (em 25/12/2026, mais de 5 horas). Por isso o robô é chamado de hora em hora e, quando há algo a publicar nas próximas 4 horas, fica esperando a hora certa. É normal ver uma execução "em andamento" por horas. As que esperam na fila podem aparecer como canceladas, também sem problema.
+
+Nº 3 a 21: às 7h, 12h e 19h o robô olha o Instagram a cada minuto, por uns 20 minutos, e copia o Reel para a Página assim que ele aparece.
