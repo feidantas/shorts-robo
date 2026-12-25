@@ -1,0 +1,39 @@
+name: Receber vídeos
+on:
+  push:
+    branches: ["entrada-*"]   # criado por enviar.sh; é apagado no fim
+permissions:
+  contents: write
+concurrency:
+  group: receber
+  cancel-in-progress: false
+jobs:
+  receber:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RAMO: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          guardar() {   # pasta, release em rascunho
+            local fs=("$1"/*.mp4)
+            [ ${#fs[@]} -gt 0 ] || return 0
+            gh release view "$2" --json isDraft >/dev/null 2>&1 ||
+              gh release create "$2" --draft -t "$2 - não publicar" -n "Fila do robô"
+            [ "$(gh release view "$2" --json isDraft -q .isDraft)" = true ] ||
+              { echo "O release $2 está público; não enviei nada."; exit 1; }
+            gh release upload "$2" "${fs[@]}" --clobber
+            for f in "${fs[@]}"; do
+              n=$(basename "$f")
+              t=$(gh release view "$2" --json assets -q ".assets[]|select(.name==\"$n\")|.size")
+              [ "$t" = "$(stat -c %s "$f")" ] || { echo "Tamanho errado: $n"; exit 1; }
+              echo "guardado em $2: $n ($t bytes)"
+            done
+          }
+          guardar entrada fila-videos
+          guardar entrada/originais fila-originais
+          git push origin --delete "$RAMO"
