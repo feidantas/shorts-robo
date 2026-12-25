@@ -7,7 +7,8 @@ Publica os Shorts de @feidantas no Instagram e no Threads, no horário do calend
 - `estado.json`: o que já saiu. É o que impede post repetido; não apague.
 - A variável `MODO` começa em teste. O robô só publica com `MODO` = `real`.
 - Chaves (Settings > Secrets and variables > Actions): `IG_TOKEN` e `THREADS_TOKEN`.
-  Nunca coloque chaves em arquivos nem em conversas. Elas vencem em 60 dias.
+  Nunca coloque chaves em arquivos nem em conversas. A do Threads vence em 60 dias.
+- Variável `IG_USER_ID`: número da conta @feidantas no Instagram.
 - Se algo falhar, a execução fica vermelha na aba Actions.
 
 Exemplo de post:

@@ -7,7 +7,7 @@ class Meta(http.server.BaseHTTPRequestHandler):
     def r(self, d, c=200):
         self.send_response(c); self.end_headers(); self.wfile.write(json.dumps(d).encode())
     def do_GET(self):
-        self.r({"user_id":"1","id":"1","username":Meta.usuario} if "/me" in self.path else {"status_code":"FINISHED","status":"FINISHED"})
+        self.r({"user_id":"1","id":"1","username":Meta.usuario} if "username" in self.path else {"status_code":"FINISHED","status":"FINISHED"})
     def do_POST(self):
         b = urllib.parse.parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
         Meta.chamadas.append((self.path, b))
@@ -28,7 +28,7 @@ class T(unittest.TestCase):
     def roda(self, acao="publicar", modo="real"):
         b=f"http://127.0.0.1:{self.s.server_port}"
         env={k:v for k,v in os.environ.items() if k!="GITHUB_ACTIONS"}
-        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","TH_BASE":b+"/th","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":"https://v","PAUSA":"0","NO_PROXY":"*"})
+        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","TH_BASE":b+"/th","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":"https://v","PAUSA":"0","NO_PROXY":"*"})
     def pub(self): return [c for c in Meta.chamadas if "publish" in c[0]]
     def test_publica_uma_vez(self):
         self.post(timedelta(seconds=2)); r=self.roda(); self.assertEqual(r.returncode,0,r.stdout+r.stderr)

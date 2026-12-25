@@ -16,8 +16,8 @@ ESPERA = timedelta(minutes=25)     # começa a preparar até 25 min antes
 ATRASO = timedelta(hours=4)        # depois disso não publica sozinho: avisa
 PAUSA = float(os.environ.get("PAUSA", "20"))
 REDES = {
-    "instagram": {"base": os.environ.get("IG_BASE", "https://graph.instagram.com/v27.0"),
-                  "chave": "IG_TOKEN", "id": "user_id", "criar": "media",
+    "instagram": {"base": os.environ.get("IG_BASE", "https://graph.facebook.com/v27.0"),
+                  "chave": "IG_TOKEN", "id": "id", "criar": "media",
                   "publicar": "media_publish", "status": "status_code",
                   "tipo": "REELS", "texto": "caption", "limite": 2200},
     "threads": {"base": os.environ.get("TH_BASE", "https://graph.threads.net/v1.0"),
@@ -118,7 +118,12 @@ def liberar_video(numero, publico):
 
 
 def conta(rede):
-    eu = api(rede, "GET", "me", fields=f"{REDES[rede]['id']},username")
+    quem = "me"
+    if rede == "instagram":        # o login unificado da Meta não aceita "me"
+        quem = os.environ.get("IG_USER_ID", "")
+        if not quem.isdigit():
+            raise Erro("instagram: falta a variável IG_USER_ID")
+    eu = api(rede, "GET", quem, fields=f"{REDES[rede]['id']},username")
     if eu.get("username") != CONTA:
         raise Erro(f"{rede}: a chave é de @{eu.get('username')}, e não de @{CONTA}")
     return eu[REDES[rede]["id"]]

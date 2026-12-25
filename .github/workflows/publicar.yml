@@ -27,6 +27,7 @@ jobs:
         env:
           ACAO: ${{ inputs.acao || 'publicar' }}
           MODO: ${{ vars.MODO || 'teste' }}
+          IG_USER_ID: ${{ vars.IG_USER_ID }}
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           THREADS_TOKEN: ${{ secrets.THREADS_TOKEN }}
           GH_TOKEN: ${{ github.token }}
