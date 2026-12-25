@@ -21,7 +21,8 @@ O nº 1 já saiu nas quatro redes.
 
 ## Shorts novos
 Há mais Shorts em produção, e todos entram no robô (85 em diante, nas quatro redes). O calendário de Shorts manda: número, data e horário vêm sempre dele.
-1. Pôr o vídeo no release em rascunho `fila-videos`, com o número no começo do nome. Nunca publicar esse release.
+1. O Claude envia direto do servidor onde o vídeo foi produzido, sem o Fernando baixar nada: `./enviar.sh 085_Tema.mp4` (versão das redes) e `ORIGINAL=1 ./enviar.sh 085_Tema.mp4` (original, para o YouTube). O vídeo vai para o release em rascunho `fila-videos` ou `fila-originais`. Nunca publicar esses releases.
+   Conferir na execução "Receber vídeos" se cada um foi guardado e só então apagar a cópia do servidor.
 2. Criar `posts/NNN.json` com a data e a hora do calendário, `titulo`, legendas com os créditos e `tags`.
 3. Rodar `python3 robo.py validar` e mostrar as legendas ao Fernando antes de enviar.
 
