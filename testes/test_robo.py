@@ -2,18 +2,25 @@ import http.server, json, os, subprocess, sys, tempfile, threading, unittest, ur
 from datetime import datetime, timedelta, timezone
 ROBO = os.path.join(os.path.dirname(__file__), "..", "robo.py")
 class Meta(http.server.BaseHTTPRequestHandler):
-    chamadas = []; usuario = "feidantas"; falha = None; ig = "1"; perm = "pages_manage_posts"; fase = "complete"; midia = []
+    chamadas = []; usuario = "feidantas"; falha = None; ig = "1"; perm = "pages_manage_posts"; fase = "complete"; midia = []; canal = "UCiOFUxaNC9-D2HfvTkQfuEQ"
     def log_message(self, *a): pass
     def r(self, d, c=200):
         self.send_response(c); self.end_headers(); self.wfile.write(json.dumps(d).encode())
     def do_GET(self):
         if "/media?" in self.path: return self.r({"data":Meta.midia})
+        if "/channels" in self.path: return self.r({"items":[{"id":Meta.canal,"snippet":{"title":"Canal"}}]})
         if self.path=="/arq": return self.r("video")
         if "me/accounts" in self.path: return self.r({"data":[{"id":"8","name":"Outra","access_token":"x"},{"id":"7","name":"Pag","access_token":"chavepag","tasks":["CREATE_CONTENT"],"instagram_business_account":{"id":Meta.ig}}]})
         if "me/permissions" in self.path: return self.r({"data":[{"permission":Meta.perm,"status":"granted"}]})
         if "/v5" in self.path: return self.r({"status":{"video_status":"ready","publishing_phase":{"status":Meta.fase}}})
         self.r({"user_id":"1","id":"1","username":Meta.usuario} if "username" in self.path else {"status_code":"FINISHED","status":"FINISHED"})
+    def do_PUT(self):
+        n=int(self.headers["Content-Length"]); self.rfile.read(n); Meta.chamadas.append((self.path,{"n":n})); self.r({"id":"yt1","status":{"uploadStatus":"uploaded"}})
     def do_POST(self):
+        if "/upload/youtube" in self.path:
+            Meta.chamadas.append((self.path,json.loads(self.rfile.read(int(self.headers["Content-Length"]))))); self.send_response(200)
+            self.send_header("Location",f"http://127.0.0.1:{self.server.server_port}/yt/sobe"); self.end_headers(); return
+        if "/token" in self.path: self.rfile.read(int(self.headers["Content-Length"])); return self.r({"access_token":"chaveyt"})
         b = urllib.parse.parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
         if "/up/" in self.path: b = {k:self.headers[k] for k in ("Authorization","offset","file_size")}
         Meta.chamadas.append((self.path, b))
@@ -28,7 +35,7 @@ class T(unittest.TestCase):
     @classmethod
     def tearDownClass(c): c.s.shutdown(); c.s.server_close()
     def setUp(self):
-        Meta.chamadas.clear(); Meta.usuario="feidantas"; Meta.falha=None; Meta.ig="1"; Meta.perm="pages_manage_posts"; Meta.fase="complete"; Meta.midia=[]
+        Meta.chamadas.clear(); Meta.usuario="feidantas"; Meta.falha=None; Meta.ig="1"; Meta.perm="pages_manage_posts"; Meta.fase="complete"; Meta.midia=[]; Meta.canal="UCiOFUxaNC9-D2HfvTkQfuEQ"
         self.t = tempfile.TemporaryDirectory(); self.addCleanup(self.t.cleanup); os.mkdir(self.t.name+"/posts")
     def post(self, dt, n=85, **k):
         q=(datetime.now(timezone(timedelta(hours=-3)))+dt).isoformat()
@@ -36,7 +43,7 @@ class T(unittest.TestCase):
     def roda(self, acao="publicar", modo="real", video="https://v"):
         b=f"http://127.0.0.1:{self.s.server_port}"
         env={k:v for k,v in os.environ.items() if k!="GITHUB_ACTIONS"}
-        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","RUPLOAD":b+"/up/","TH_BASE":b+"/th","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":video,"PAUSA":"0","COPIA_DE":"2020-01-02T00:00:00-03:00","COPIA_ATE":"2099-01-01T00:00:00-03:00","NO_PROXY":"*"})
+        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","YT_BASE":b+"/yt","YT_TOKEN":b+"/token","YT_CLIENT_ID":"ci","YT_CLIENT_SECRET":"segredo","YT_REFRESH_TOKEN":"segredo","RUPLOAD":b+"/up/","TH_BASE":b+"/th","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":video,"PAUSA":"0","COPIA_DE":"2020-01-02T00:00:00-03:00","COPIA_ATE":"2099-01-01T00:00:00-03:00","NO_PROXY":"*"})
     def pub(self): return [c for c in Meta.chamadas if "publish" in c[0]]
     def test_publica_uma_vez(self):
         self.post(timedelta(seconds=2)); r=self.roda(); self.assertEqual(r.returncode,0,r.stdout+r.stderr)
@@ -116,4 +123,23 @@ elif c=="delete-asset": os.remove(f+a[3])
         Meta.fase="error"; Meta.midia=[{"id":"i2","caption":"B #shorts","media_type":"VIDEO","media_url":f"http://127.0.0.1:{self.s.server_port}/arq","timestamp":"2020-02-02T22:00:00+0000"}]
         self.assertEqual(self.roda().returncode,1); n=len(Meta.chamadas); r=self.roda()
         self.assertEqual(len(Meta.chamadas),n); self.assertIn("confira na P",r.stdout)
+    def test_youtube_agendado(self):
+        import importlib.util, unittest.mock as um
+        sp=importlib.util.spec_from_file_location("robo",ROBO); m=importlib.util.module_from_spec(sp)
+        b=f"http://127.0.0.1:{self.s.server_port}"
+        with um.patch.dict(os.environ,{"YT_BASE":b+"/yt","YT_TOKEN":b+"/token","YT_CLIENT_ID":"c","YT_CLIENT_SECRET":"s","YT_REFRESH_TOKEN":"r","VIDEO_BASE":"x","NO_PROXY":"*"}):
+            sp.loader.exec_module(m); ordem=[]
+            q=datetime.now(timezone.utc)+timedelta(minutes=20)
+            self.assertEqual(m.enviar_youtube({"numero":85,"titulo":"T","legenda":"L","_quando":q},lambda:ordem.append(len(Meta.chamadas))),"yt1")
+        c=Meta.chamadas[0][1]; self.assertEqual(c["status"]["privacyStatus"],"private"); self.assertEqual(c["status"]["publishAt"],q.isoformat())
+        self.assertTrue(c["status"]["containsSyntheticMedia"]); self.assertEqual(ordem,[1]); self.assertEqual(Meta.chamadas[1][1]["n"],5)
+    def test_youtube_quatro_redes_e_limpa(self):
+        self.com_gh(); self.post(timedelta(0),redes=["youtube",*self.TRES],titulo="T"); r=self.roda(video="")
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr); self.assertNotIn("chaveyt",r.stdout+r.stderr); self.assertEqual(len(self.fila()),2)
+        self.assertEqual([c[1]["status"]["privacyStatus"] for c in Meta.chamadas if "/upload/youtube" in c[0]],["public"])
+    def test_youtube_canal_errado(self):
+        Meta.canal="outro"; self.post(timedelta(0),redes=["youtube"],titulo="T"); r=self.roda()
+        self.assertEqual(r.returncode,1); self.assertFalse([c for c in Meta.chamadas if "/yt" in c[0]])
+    def test_youtube_sem_titulo(self):
+        self.post(timedelta(0),redes=["youtube"]); self.assertIn("titulo",self.roda("validar").stdout)
 unittest.main()

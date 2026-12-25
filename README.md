@@ -13,7 +13,9 @@ Publica os Shorts de @feidantas no Instagram, no Threads e no Facebook (Reels da
 - Chaves (Settings > Secrets and variables > Actions): `IG_TOKEN` e `THREADS_TOKEN`.
   Nunca coloque chaves em arquivos nem em conversas. A do Threads vence em 60 dias.
 - Facebook: usa a mesma `IG_TOKEN`, com a permissão `pages_manage_posts`, e acha sozinho a Página ligada ao Instagram.
-- YouTube fica fora: a API trava como privados os vídeos de projetos sem auditoria do Google.
+- YouTube (nº 85 em diante): `youtube` em `redes`, mais `titulo`, `legenda_youtube`, `tags` e `ia` (aviso de conteúdo com IA, ligado por padrão). O vídeo vai já agendado. Chaves: `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`. Arquivo original, se houver, no release em rascunho `fila-originais`.
+- Os nº 22 a 84 foram agendados à mão no YouTube: não ponha `youtube` neles, para não duplicar.
+- Nº 2 a 21: a Página do Facebook recebe cópia do que sai no Instagram com `#shorts` até 7/1/2027.
 - Variável `IG_USER_ID`: número da conta @feidantas no Instagram.
 - Se algo falhar, a execução fica vermelha na aba Actions.
 

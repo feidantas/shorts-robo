@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publica os Shorts no Instagram, no Threads e no Facebook no horário do calendário.
+"""Publica os Shorts no Instagram, no Threads, no Facebook e no YouTube no horário do calendário.
 
   python robo.py validar    confere todos os arquivos de posts/ (não usa a internet)
   python robo.py publicar   publica o que está na hora (só publica se MODO=real)
@@ -16,10 +16,15 @@ REAL = os.environ.get("MODO", "teste") == "real"
 CONTA = os.environ.get("CONTA", "feidantas")
 ESPERA = timedelta(minutes=25)     # começa a preparar até 25 min antes
 ATRASO = timedelta(hours=4)        # depois disso não publica sozinho: avisa
+ORIGINAIS = "fila-originais"      # opcional: resolução original, só para o YouTube
 FILA = "fila-videos"              # release em rascunho com todos os vídeos
 # Shorts 2 a 21 são agendados à mão no Instagram; a Página recebe a cópia.
 COPIA_DE = datetime.fromisoformat(os.environ.get("COPIA_DE", "2026-12-25T00:00:00-03:00"))
 COPIA_ATE = datetime.fromisoformat(os.environ.get("COPIA_ATE", "2027-01-07T11:00:00-03:00"))
+YT_CHAVES = ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN")
+YT_CANAL = "UCiOFUxaNC9-D2HfvTkQfuEQ"
+YT_BASE = os.environ.get("YT_BASE", "https://www.googleapis.com")
+YT_TOKEN = os.environ.get("YT_TOKEN", "https://oauth2.googleapis.com/token")
 PAUSA = float(os.environ.get("PAUSA", "20"))
 REDES = {
     "instagram": {"base": os.environ.get("IG_BASE", "https://graph.facebook.com/v27.0"),
@@ -33,7 +38,11 @@ REDES = {
     # A Página usa a mesma chave do Instagram; não precisa de outra.
     "facebook": {"base": os.environ.get("IG_BASE", "https://graph.facebook.com/v27.0"),
                  "chave": "IG_TOKEN", "limite": 2200},
+    "youtube": {"chave": "YT_REFRESH_TOKEN", "limite": 5000},
 }
+
+
+ORDEM = ["youtube", "instagram", "threads", "facebook"]
 
 
 class Erro(Exception):
@@ -72,7 +81,7 @@ def api(rede, metodo, caminho, _chave=None, _url=None, _corpo=None, **dados):
 
 def tamanho(rede, texto):
     # No Threads, emoji conta em bytes; contar tudo em bytes é o lado seguro.
-    return len(texto.encode()) if rede == "threads" else len(texto)
+    return len(texto.encode()) if rede in ("threads", "youtube") else len(texto)
 
 
 def texto_de(post, rede):
@@ -98,6 +107,11 @@ def ler_posts():
                 n, lim = tamanho(rede, texto_de(p, rede)), REDES[rede]["limite"]
                 if n > lim:
                     raise ValueError(f"texto do {rede} tem {n}, o limite é {lim}")
+            if "youtube" in p["redes"]:
+                if not 0 < len(p["titulo"]) <= 100:
+                    raise ValueError("o título do youtube precisa ter de 1 a 100 caracteres")
+                if set("<>") & set(p["titulo"] + texto_de(p, "youtube")):
+                    raise ValueError("o youtube não aceita < nem > no texto")
             if p["_quando"] in horarios:
                 raise ValueError(f"mesmo horário do {horarios[p['_quando']]}")
             horarios[p["_quando"]] = nome
@@ -126,22 +140,30 @@ def gh(*args):
                           check=True, capture_output=True, text=True).stdout
 
 
-def na_fila(numero):
+def na_fila(numero, fila=FILA):
     """Arquivos deste número na fila: '022_...mp4' ou '22_...mp4'."""
-    nomes = json.loads(gh("release", "view", FILA, "--json", "assets"))["assets"]
+    nomes = json.loads(gh("release", "view", fila, "--json", "assets"))["assets"]
     return [a["name"] for a in nomes
             if re.match(rf"0*{numero}[_.]", a["name"]) and a["name"].endswith(".mp4")]
 
 
-def baixar(numero):
-    """O arquivo do vídeo, direto da fila."""
+def tem_originais():
+    return any(r["tagName"] == ORIGINAIS for r in
+               json.loads(gh("release", "list", "-L", "1000", "--json", "tagName")))
+
+
+def baixar(numero, original=False):
+    """O arquivo do vídeo, direto da fila (o original, se pedido e houver)."""
     if os.environ.get("VIDEO_BASE"):
         return b"video"
-    nomes = na_fila(numero)
+    fila = FILA
+    if original and tem_originais() and na_fila(numero, ORIGINAIS):
+        fila = ORIGINAIS
+    nomes = na_fila(numero, fila)
     if len(nomes) != 1:
         raise Erro(f"esperava 1 vídeo na fila e achei {len(nomes)}")
     with tempfile.TemporaryDirectory() as d:
-        gh("release", "download", FILA, "-p", nomes[0], "-D", d)
+        gh("release", "download", fila, "-p", nomes[0], "-D", d)
         with open(os.path.join(d, nomes[0]), "rb") as f:
             return f.read()
 
@@ -186,6 +208,9 @@ def limpar(posts, estado):
             recolher_video(p["numero"])
             for nome in na_fila(p["numero"]):
                 gh("release", "delete-asset", FILA, nome, "-y")
+            if tem_originais():
+                for nome in na_fila(p["numero"], ORIGINAIS):
+                    gh("release", "delete-asset", ORIGINAIS, nome, "-y")
             feito["limpo"] = True
             gravar(estado, f"Nº {n}: vídeo apagado do GitHub")
             print(f"Nº {n}: espaço liberado")
@@ -248,6 +273,66 @@ def concluir_facebook(p, vid, texto):
     raise Erro("facebook: enviado, mas sem confirmação")
 
 
+def google(url, dados=None, chave=None, metodo=None, **cab):
+    if chave:
+        cab["Authorization"] = f"Bearer {chave}"
+    req = urllib.request.Request(url, dados, cab, method=metodo)
+    try:
+        with urllib.request.urlopen(req, timeout=900) as r:
+            return r.headers, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        texto = e.read().decode(errors="replace")[:400]
+        for v in (chave, *(os.environ.get(k) for k in YT_CHAVES)):
+            texto = texto.replace(v, "***") if v else texto
+        raise Erro(f"youtube: o Google recusou ({e.code}): {texto}") from None
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        raise Erro(f"youtube: sem resposta válida ({type(e).__name__})") from None
+
+
+def canal_youtube():
+    """Chave de curta duração e nome do canal; confere se é o canal certo."""
+    falta = [k for k in YT_CHAVES if not os.environ.get(k)]
+    if falta:
+        raise Erro(f"youtube: falta {', '.join(falta)}")
+    ident, segredo, renovar = (os.environ[k] for k in YT_CHAVES)
+    _, t = google(YT_TOKEN, urllib.parse.urlencode({
+        "client_id": ident, "client_secret": segredo, "refresh_token": renovar,
+        "grant_type": "refresh_token"}).encode())
+    chave = t["access_token"]
+    _, c = google(f"{YT_BASE}/youtube/v3/channels?part=snippet&mine=true", chave=chave)
+    canais = c.get("items", [])
+    if [x["id"] for x in canais] != [YT_CANAL]:
+        raise Erro("youtube: a chave não é do canal Prof. Fernando [Física]")
+    return chave, canais[0]["snippet"]["title"]
+
+
+def enviar_youtube(post, antes):
+    """Envia o vídeo já agendado para a hora do post. antes() roda logo antes do envio."""
+    chave, _ = canal_youtube()
+    video = baixar(post["numero"], original=True)
+    status = {"privacyStatus": "public", "selfDeclaredMadeForKids": False,
+              "containsSyntheticMedia": post.get("ia", True)}
+    if post["_quando"] > agora() + timedelta(minutes=3):
+        status.update(privacyStatus="private", publishAt=post["_quando"].isoformat())
+    corpo = {"snippet": {"title": post["titulo"], "description": texto_de(post, "youtube"),
+                         "tags": post.get("tags", []), "categoryId": "27",
+                         "defaultLanguage": "pt-BR", "defaultAudioLanguage": "pt-BR"},
+             "status": status}
+    cab, _ = google(f"{YT_BASE}/upload/youtube/v3/videos?uploadType=resumable"
+                    "&part=snippet,status", json.dumps(corpo).encode(), chave, "POST",
+                    **{"Content-Type": "application/json; charset=UTF-8",
+                       "X-Upload-Content-Type": "video/mp4",
+                       "X-Upload-Content-Length": str(len(video))})
+    destino = cab["Location"] or ""
+    if not destino.startswith(YT_BASE + "/"):
+        raise Erro("youtube: endereço de envio inesperado")
+    antes()
+    _, v = google(destino, video, chave, "PUT", **{"Content-Type": "video/mp4"})
+    if v["status"].get("uploadStatus") in ("failed", "rejected"):
+        raise Erro("youtube: o vídeo foi recusado")
+    return v["id"]
+
+
 def conta(rede):
     quem = "me"
     if rede == "instagram":        # o login unificado da Meta não aceita "me"
@@ -299,8 +384,18 @@ def publicar():
         prontos = []
         try:
             url = liberar_video(p["numero"])
-            for r in sorted(faltam, key=list(REDES).index):   # Facebook por último
+            for r in sorted(faltam, key=ORDEM.index):
                 try:
+                    if r == "youtube":        # vai já agendado; não espera a hora
+                        def antes():
+                            estado.setdefault(n, {})[r] = {"situacao": "enviando"}
+                            gravar(estado, f"Nº {n}: enviando ao youtube")
+                        mid = enviar_youtube(p, antes)
+                        estado[n][r] = {"situacao": "publicado", "id": mid,
+                                        "em": agora().isoformat(timespec="seconds")}
+                        gravar(estado, f"Nº {n}: enviado ao youtube")
+                        print(f"Nº {n} no youtube: https://youtube.com/shorts/{mid}")
+                        continue
                     if r == "facebook":
                         prontos.append((r, *preparar_facebook(p)))
                         continue
@@ -422,7 +517,13 @@ def main():
     elif acao == "contas":
         falhas = []
         for r in REDES:
+            if r == "youtube" and not os.environ.get("YT_REFRESH_TOKEN"):
+                print("youtube: ainda sem chave")
+                continue
             try:
+                if r == "youtube":
+                    print(f"youtube: chave certa, canal {canal_youtube()[1]}")
+                    continue
                 if r == "facebook":
                     print(f"facebook: chave certa, Página {conferir_facebook()}")
                     continue
