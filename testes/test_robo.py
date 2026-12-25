@@ -2,11 +2,13 @@ import http.server, json, os, subprocess, sys, tempfile, threading, unittest, ur
 from datetime import datetime, timedelta, timezone
 ROBO = os.path.join(os.path.dirname(__file__), "..", "robo.py")
 class Meta(http.server.BaseHTTPRequestHandler):
-    chamadas = []; usuario = "feidantas"; falha = None; ig = "1"; perm = "pages_manage_posts"; fase = "complete"
+    chamadas = []; usuario = "feidantas"; falha = None; ig = "1"; perm = "pages_manage_posts"; fase = "complete"; midia = []
     def log_message(self, *a): pass
     def r(self, d, c=200):
         self.send_response(c); self.end_headers(); self.wfile.write(json.dumps(d).encode())
     def do_GET(self):
+        if "/media?" in self.path: return self.r({"data":Meta.midia})
+        if self.path=="/arq": return self.r("video")
         if "me/accounts" in self.path: return self.r({"data":[{"id":"8","name":"Outra","access_token":"x"},{"id":"7","name":"Pag","access_token":"chavepag","tasks":["CREATE_CONTENT"],"instagram_business_account":{"id":Meta.ig}}]})
         if "me/permissions" in self.path: return self.r({"data":[{"permission":Meta.perm,"status":"granted"}]})
         if "/v5" in self.path: return self.r({"status":{"video_status":"ready","publishing_phase":{"status":Meta.fase}}})
@@ -26,7 +28,7 @@ class T(unittest.TestCase):
     @classmethod
     def tearDownClass(c): c.s.shutdown(); c.s.server_close()
     def setUp(self):
-        Meta.chamadas.clear(); Meta.usuario="feidantas"; Meta.falha=None; Meta.ig="1"; Meta.perm="pages_manage_posts"; Meta.fase="complete"
+        Meta.chamadas.clear(); Meta.usuario="feidantas"; Meta.falha=None; Meta.ig="1"; Meta.perm="pages_manage_posts"; Meta.fase="complete"; Meta.midia=[]
         self.t = tempfile.TemporaryDirectory(); self.addCleanup(self.t.cleanup); os.mkdir(self.t.name+"/posts")
     def post(self, dt, n=85, **k):
         q=(datetime.now(timezone(timedelta(hours=-3)))+dt).isoformat()
@@ -34,7 +36,7 @@ class T(unittest.TestCase):
     def roda(self, acao="publicar", modo="real", video="https://v"):
         b=f"http://127.0.0.1:{self.s.server_port}"
         env={k:v for k,v in os.environ.items() if k!="GITHUB_ACTIONS"}
-        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","RUPLOAD":b+"/up/","TH_BASE":b+"/th","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":video,"PAUSA":"0","NO_PROXY":"*"})
+        return subprocess.run([sys.executable,ROBO,acao],capture_output=True,text=True,env={**env,"PASTA":self.t.name,"MODO":modo,"IG_BASE":b+"/ig","RUPLOAD":b+"/up/","TH_BASE":b+"/th","IG_USER_ID":"1","IG_TOKEN":"segredo","THREADS_TOKEN":"segredo","VIDEO_BASE":video,"PAUSA":"0","COPIA_DE":"2020-01-02T00:00:00-03:00","COPIA_ATE":"2099-01-01T00:00:00-03:00","NO_PROXY":"*"})
     def pub(self): return [c for c in Meta.chamadas if "publish" in c[0]]
     def test_publica_uma_vez(self):
         self.post(timedelta(seconds=2)); r=self.roda(); self.assertEqual(r.returncode,0,r.stdout+r.stderr)
@@ -102,4 +104,16 @@ elif c=="delete-asset": os.remove(f+a[3])
     def test_contas(self):
         r=self.roda("contas"); self.assertEqual(r.returncode,0,r.stdout); self.assertIn("Página Pag",r.stdout)
         Meta.perm="outra"; self.assertIn("pages_manage_posts",self.roda("contas").stdout)
+    def test_copia_do_instagram(self):
+        u=f"http://127.0.0.1:{self.s.server_port}/arq"
+        def m(i,c,d="2020-02-0%sT22:00:00+0000",tipo="VIDEO"): return {"id":i,"caption":c,"media_type":tipo,"media_url":u,"timestamp":d.replace("%s",i[-1])}
+        Meta.midia=[m("i3","C #shorts"),m("i2","B #Shorts"),m("i4","foto #shorts",tipo="IMAGE"),m("i5","paisagem"),m("i6","velho #shorts","2019-01-01T00:00:00+0000")]
+        fins=lambda:[c[1]["description"][0] for c in Meta.chamadas if c[1].get("upload_phase")==["finish"]]
+        self.roda(modo="teste"); self.assertEqual(fins(),[])
+        r=self.roda(); self.assertEqual(r.returncode,0,r.stdout+r.stderr); self.assertEqual(fins(),["B #Shorts"])
+        self.roda(); self.roda(); self.assertEqual(fins(),["B #Shorts","C #shorts"])
+    def test_copia_incerta_nao_repete(self):
+        Meta.fase="error"; Meta.midia=[{"id":"i2","caption":"B #shorts","media_type":"VIDEO","media_url":f"http://127.0.0.1:{self.s.server_port}/arq","timestamp":"2020-02-02T22:00:00+0000"}]
+        self.assertEqual(self.roda().returncode,1); n=len(Meta.chamadas); r=self.roda()
+        self.assertEqual(len(Meta.chamadas),n); self.assertIn("confira na P",r.stdout)
 unittest.main()

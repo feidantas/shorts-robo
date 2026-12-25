@@ -17,6 +17,9 @@ CONTA = os.environ.get("CONTA", "feidantas")
 ESPERA = timedelta(minutes=25)     # começa a preparar até 25 min antes
 ATRASO = timedelta(hours=4)        # depois disso não publica sozinho: avisa
 FILA = "fila-videos"              # release em rascunho com todos os vídeos
+# Shorts 2 a 21 são agendados à mão no Instagram; a Página recebe a cópia.
+COPIA_DE = datetime.fromisoformat(os.environ.get("COPIA_DE", "2026-12-25T00:00:00-03:00"))
+COPIA_ATE = datetime.fromisoformat(os.environ.get("COPIA_ATE", "2027-01-07T11:00:00-03:00"))
 PAUSA = float(os.environ.get("PAUSA", "20"))
 REDES = {
     "instagram": {"base": os.environ.get("IG_BASE", "https://graph.facebook.com/v27.0"),
@@ -356,6 +359,39 @@ def reel_do_instagram(dia, trecho):
     return achados[0]
 
 
+def copiar_do_instagram():
+    """Shorts 2 a 21: leva à Página o que já saiu no Instagram, um por execução."""
+    estado = ler_estado()
+    feitas = estado.setdefault("copias", {})
+    presas = [i for i, c in feitas.items() if c["situacao"] == "enviando"]
+    falhas = [f"cópia {i}: não sei se saiu; confira na Página" for i in presas]
+    if not COPIA_DE <= agora():
+        return falhas
+    itens = api("instagram", "GET", f"{conta('instagram')}/media", limit=50,
+                fields="id,caption,media_type,media_url,timestamp")["data"]
+    for m in sorted(itens, key=lambda x: x["timestamp"]):
+        q = datetime.strptime(m["timestamp"], "%Y-%m-%dT%H:%M:%S%z")
+        if (m["media_type"] != "VIDEO" or m["id"] in feitas or not COPIA_DE <= q < COPIA_ATE
+                or "#shorts" not in m.get("caption", "").lower()):
+            continue
+        titulo = m["caption"].split("\n")[0]
+        if not m.get("media_url"):
+            falhas.append(f"cópia: o Instagram não liberou o arquivo de {titulo!r}")
+            continue
+        with urllib.request.urlopen(m["media_url"], timeout=300) as resp:
+            video = resp.read()
+        p, vid = preparar_facebook(None, video)
+        feitas[m["id"]] = {"situacao": "enviando"}
+        gravar(estado, "Cópia do Instagram: enviando ao facebook")
+        mid = concluir_facebook(p, vid, m["caption"])
+        feitas[m["id"]] = {"situacao": "publicado", "id": mid,
+                           "em": agora().isoformat(timespec="seconds")}
+        gravar(estado, "Cópia do Instagram: publicada no facebook")
+        print(f"copiado para o facebook: {titulo}")
+        break
+    return falhas
+
+
 def repostar(so_ver):
     """Leva ao Facebook um Reel que já saiu no Instagram (REPOSTAR='1|2026-12-24|Nobel')."""
     n, dia, trecho = os.environ["REPOSTAR"].split("|")
@@ -396,6 +432,11 @@ def main():
                 falhas.append(str(e))
     elif acao == "publicar":
         falhas = publicar()
+        if REAL and agora() < COPIA_ATE + timedelta(days=2):
+            try:
+                falhas += copiar_do_instagram()
+            except (Erro, KeyError, OSError) as e:
+                falhas.append(f"cópia: {e if isinstance(e, Erro) else type(e).__name__}")
     elif acao in ("procurar", "repostar"):
         falhas = []
         try:
