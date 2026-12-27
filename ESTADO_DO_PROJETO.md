@@ -28,7 +28,7 @@ Há mais Shorts em produção, e todos entram no robô (85 em diante, nas quatro
 
 ## Livros (27/12/2026)
 Pedido do Fernando: mesma dinâmica dos Shorts, mas única e exclusivamente no YouTube. Regras no `README.md`.
-Janeiro: 60 problemas e 4 vídeos longos do Nussenzveig, de 4 a 31/1. Os textos só entram em `posts/` depois do ok dele.
+Janeiro: 60 problemas e 4 vídeos longos do Nussenzveig, de 4 a 31/1. Vídeos na fila (`fila-originais`), posts e capas no repositório desde 27/12, com o ok dele nos textos.
 O primeiro (nº 1302001, 4/1, 8h) sobe em 3/1 e será também o primeiro envio real do robô ao YouTube.
 
 ## A fazer
