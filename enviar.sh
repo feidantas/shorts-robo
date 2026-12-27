@@ -19,7 +19,7 @@ git -C "$aqui" fetch -q origin main
 git -C "$aqui" worktree add -q -b "$ramo" "$tmp/w" origin/main
 mkdir -p "$tmp/w/$pasta"
 for f in "$@"; do
-  if [ "$(stat -c %s "$f")" -lt 90000000 ]; then cp "$f" "$tmp/w/$pasta/"
+  if [ "$(stat -Lc %s "$f")" -lt 90000000 ]; then cp "$f" "$tmp/w/$pasta/"
   else split -b 90000000 -d "$f" "$tmp/w/$pasta/$(basename "$f").parte"; fi
 done
 git -C "$tmp/w" add -f "$pasta"; git -C "$tmp/w" commit -qm "Vídeos para a fila"
