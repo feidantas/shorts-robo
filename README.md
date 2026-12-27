@@ -19,6 +19,15 @@ Publica os Shorts de @feidantas no Instagram, no Threads e no Facebook (Reels da
 - Variável `IG_USER_ID`: número da conta @feidantas no Instagram.
 - Se algo falhar, a execução fica vermelha na aba Actions.
 
+## Livros (só YouTube)
+
+Os vídeos de resolução de livros usam a mesma fila, mas **saem só no YouTube, nunca em outra rede** (o `validar` recusa).
+
+- Número de 7 algarismos: livro, volume, capítulo (2) e problema (3). `1302005` = Nussenzveig, vol. 3, cap. 2, problema 5; `1302000` = vídeo longo do capítulo. Livro 1 = Nussenzveig. Não se mistura com os números dos Shorts.
+- Envio só com `ORIGINAL=1 ./enviar.sh 1302005_Tema.mp4` (release `fila-originais`). Acima de 90 MB, o script divide e o GitHub junta.
+- `posts/1302005.json` como nos Shorts, com `redes` = `["youtube"]`, e a miniatura em `capas/1302005.jpg` (até 2 MB).
+- O robô sobe o vídeo na véspera, privado e agendado para a hora do calendário (aba "Livros por dia"), e o apaga da fila dois dias depois de ir ao ar.
+
 Exemplo de post:
 
     {"numero": 85, "quando": "2027-01-28T12:00:00-03:00",

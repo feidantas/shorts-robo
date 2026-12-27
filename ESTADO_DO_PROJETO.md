@@ -26,6 +26,11 @@ Há mais Shorts em produção, e todos entram no robô (85 em diante, nas quatro
 2. Criar `posts/NNN.json` com a data e a hora do calendário, `titulo`, legendas com os créditos e `tags`.
 3. Rodar `python3 robo.py validar` e mostrar as legendas ao Fernando antes de enviar.
 
+## Livros (27/12/2026)
+Pedido do Fernando: mesma dinâmica dos Shorts, mas única e exclusivamente no YouTube. Regras no `README.md`.
+Janeiro: 60 problemas e 4 vídeos longos do Nussenzveig, de 4 a 31/1. Os textos só entram em `posts/` depois do ok dele.
+O primeiro (nº 1302001, 4/1, 8h) sobe em 3/1 e será também o primeiro envio real do robô ao YouTube.
+
 ## A fazer
 - Até 28/1: pôr na fila do 85 em diante, com `youtube` nas redes, `titulo`, `legenda_youtube` e `tags`. Datas e temas vêm do calendário de Shorts.
 - Por volta de 23/2/2027: renovar a chave do Threads (`THREADS_TOKEN`), que dura 60 dias.

@@ -23,6 +23,11 @@ VIGIA = timedelta(minutes=float(os.environ.get("VIGIA", "240")))
 HORAS_COPIA = (7, 12, 19)            # Brasília: quando saem os Reels agendados à mão
 TENTATIVAS_COPIA = int(os.environ.get("TENTATIVAS_COPIA", "20"))
 INICIO = datetime.now(timezone.utc)
+# Vídeos dos livros: só YouTube, nunca outra rede. O número é livro, volume (1 algarismo),
+# capítulo (2) e problema (3; 000 = vídeo longo): 1302005 = Nussenzveig, vol. 3, cap. 2, prob. 5.
+LIVROS = 1_000_000                 # daqui para cima é livro; abaixo, Short
+ESPERA_LIVRO = timedelta(hours=24)   # sobe na véspera, agendado: dá tempo de processar em HD
+GUARDA_LIVRO = timedelta(days=2)     # só apaga da fila dois dias depois de ir ao ar
 FILA = "fila-videos"              # release em rascunho com todos os vídeos
 # Shorts 2 a 21 são agendados à mão no Instagram; a Página recebe a cópia.
 COPIA_DE = datetime.fromisoformat(os.environ.get("COPIA_DE", "2026-12-25T00:00:00-03:00"))
@@ -85,6 +90,19 @@ def api(rede, metodo, caminho, _chave=None, _url=None, _corpo=None, **dados):
         raise Erro(f"{rede}: sem resposta válida ({type(e).__name__})") from None
 
 
+def livro(post):
+    return post["numero"] >= LIVROS
+
+
+def espera(post):
+    return ESPERA_LIVRO if livro(post) else ESPERA
+
+
+def capa(post):
+    """Miniatura dos vídeos de livro, em capas/."""
+    return os.path.join(PASTA, "capas", f"{post['numero']}.jpg")
+
+
 def tamanho(rede, texto):
     # No Threads, emoji conta em bytes; contar tudo em bytes é o lado seguro.
     return len(texto.encode()) if rede in ("threads", "youtube") else len(texto)
@@ -107,6 +125,11 @@ def ler_posts():
                 raise ValueError("número diferente do nome do arquivo")
             if not p["legenda"].strip():
                 raise ValueError("legenda vazia")
+            if livro(p):
+                if p["redes"] != ["youtube"]:
+                    raise ValueError("vídeo de livro sai só no youtube")
+                if not os.path.exists(capa(p)) or os.path.getsize(capa(p)) > 2_000_000:
+                    raise ValueError("falta a capa, ou ela passa de 2 MB")
             for rede in p["redes"]:
                 if rede not in REDES:
                     raise ValueError(f"rede desconhecida: {rede}")
@@ -116,6 +139,8 @@ def ler_posts():
             if "youtube" in p["redes"]:
                 if not 0 < len(p["titulo"]) <= 100:
                     raise ValueError("o título do youtube precisa ter de 1 a 100 caracteres")
+                if sum(len(t) + 3 for t in p.get("tags", [])) > 500:
+                    raise ValueError("as tags passam de 500 caracteres")
                 if set("<>") & set(p["titulo"] + texto_de(p, "youtube")):
                     raise ValueError("o youtube não aceita < nem > no texto")
             if p["_quando"] in horarios:
@@ -209,6 +234,8 @@ def limpar(posts, estado):
         feito = estado.get(n, {})
         if feito.get("limpo") or not p["redes"] or any(
                 feito.get(r, {}).get("situacao") != "publicado" for r in p["redes"]):
+            continue
+        if livro(p) and agora() < p["_quando"] + GUARDA_LIVRO:
             continue
         try:
             recolher_video(p["numero"])
@@ -351,6 +378,13 @@ def enviar_youtube(post, antes):
     return v["id"]
 
 
+def enviar_capa(post, vid):
+    chave, _ = canal_youtube()
+    with open(capa(post), "rb") as f:
+        google(f"{YT_BASE}/upload/youtube/v3/thumbnails/set?videoId={vid}&uploadType=media",
+               f.read(), chave, "POST", **{"Content-Type": "image/jpeg"})
+
+
 def conta(rede):
     quem = "me"
     if rede == "instagram":        # o login unificado da Meta não aceita "me"
@@ -385,7 +419,7 @@ def publicar():
     for p in sorted(posts, key=lambda x: x["_quando"]):
         n, feito = str(p["numero"]), estado.get(str(p["numero"]), {})
         faltam = [r for r in p["redes"] if feito.get(r, {}).get("situacao") != "publicado"]
-        if not faltam or p["_quando"] - t > ESPERA:
+        if not faltam or p["_quando"] - t > espera(p):
             continue
         travados = [r for r in faltam if feito.get(r, {}).get("situacao") == "enviando"]
         for r in travados:
@@ -401,7 +435,8 @@ def publicar():
             continue
         prontos = []
         try:
-            url = liberar_video(p["numero"])
+            # O YouTube recebe o arquivo direto; só as outras redes precisam do link público.
+            url = liberar_video(p["numero"]) if faltam != ["youtube"] else None
             for r in sorted(faltam, key=ORDEM.index):
                 try:
                     if r == "youtube":        # vai já agendado; não espera a hora
@@ -412,7 +447,12 @@ def publicar():
                         estado[n][r] = {"situacao": "publicado", "id": mid,
                                         "em": agora().isoformat(timespec="seconds")}
                         gravar(estado, f"Nº {n}: enviado ao youtube")
-                        print(f"Nº {n} no youtube: https://youtube.com/shorts/{mid}")
+                        print(f"Nº {n} no youtube: https://youtu.be/{mid}")
+                        if livro(p):
+                            try:
+                                enviar_capa(p, mid)
+                            except Erro as e:
+                                falhas.append(f"Nº {n}: o vídeo subiu, mas sem a capa: {e}")
                         continue
                     if r == "facebook":
                         prontos.append((r, *preparar_facebook(p)))
@@ -421,7 +461,8 @@ def publicar():
                     prontos.append((r, uid, preparar(r, uid, p, url)))
                 except (Erro, KeyError) as e:
                     falhas.append(f"Nº {n}: {e}")
-            time.sleep(max(0, (p["_quando"] - agora()).total_seconds()))
+            if prontos:
+                time.sleep(max(0, (p["_quando"] - agora()).total_seconds()))
             for r, uid, cid in prontos:
                 try:
                     estado.setdefault(n, {})[r] = {"situacao": "enviando"}
@@ -523,8 +564,8 @@ def proximo_alvo(t):
     alvos, estado = [], ler_estado()
     for p in ler_posts()[0]:
         feito = estado.get(str(p["numero"]), {})
-        if p["_quando"] - ESPERA > t and any(r not in feito for r in p["redes"]):
-            alvos.append((p["_quando"] - ESPERA, False))
+        if p["_quando"] - espera(p) > t and any(r not in feito for r in p["redes"]):
+            alvos.append((p["_quando"] - espera(p), False))
     br = t.astimezone(timezone(timedelta(hours=-3)))
     for dia in (0, 1):
         for h in HORAS_COPIA:

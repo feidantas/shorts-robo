@@ -17,6 +17,8 @@ class Meta(http.server.BaseHTTPRequestHandler):
     def do_PUT(self):
         n=int(self.headers["Content-Length"]); self.rfile.read(n); Meta.chamadas.append((self.path,{"n":n})); self.r({"id":"yt1","status":{"uploadStatus":"uploaded"}})
     def do_POST(self):
+        if "/thumbnails/set" in self.path:
+            Meta.chamadas.append((self.path,{"n":len(self.rfile.read(int(self.headers["Content-Length"])))})); return self.r({"error":"x"},403) if Meta.falha=="thumb" else self.r({})
         if "/upload/youtube" in self.path:
             Meta.chamadas.append((self.path,json.loads(self.rfile.read(int(self.headers["Content-Length"]))))); self.send_response(200)
             self.send_header("Location",f"http://127.0.0.1:{self.server.server_port}/yt/sobe"); self.end_headers(); return
@@ -176,6 +178,25 @@ elif c=="delete-asset": os.remove(f+a[3])
         self.assertEqual(m.vigiar(),[]); self.assertGreaterEqual(rel[0],datetime(2026,12,26,22,0,tzinfo=timezone.utc))
         self.assertLess(rel[0],datetime(2026,12,26,22,2,tzinfo=timezone.utc)); e=json.load(open(self.t.name+"/estado.json"))
         self.assertEqual(set(e),{"22"}); self.assertEqual(set(e["22"]),{"threads","facebook"})
+    def livro(self, dt, n=1302001, capa=True, **k):
+        os.makedirs(self.t.name+"/capas",exist_ok=True)
+        if capa: open(f"{self.t.name}/capas/{n}.jpg","wb").write(b"jpg")
+        self.post(dt,n=n,**{"redes":["youtube"],"titulo":"T",**k})
+    def test_livro_so_youtube(self):
+        for k in ({"redes":["youtube","instagram"]},{"redes":["instagram"]},{"capa":False}):
+            with self.subTest(k):
+                self.setUp(); self.livro(timedelta(0),**k); r=self.roda(); self.assertEqual(r.returncode,1); self.assertEqual(Meta.chamadas,[])
+    def test_livro_sobe_na_vespera(self):
+        self.com_gh(n=1302001); self.livro(timedelta(hours=23)); self.livro(timedelta(hours=26),n=1302002)
+        r=self.roda(video=""); self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        self.assertEqual([c[0].split("?")[0] for c in Meta.chamadas],["/yt/upload/youtube/v3/videos","/yt/sobe","/yt/upload/youtube/v3/thumbnails/set"])
+        self.assertEqual(Meta.chamadas[0][1]["status"]["privacyStatus"],"private"); self.assertIn("publishAt",Meta.chamadas[0][1]["status"])
+        self.assertNotIn("release create",open(self.t.name+"/log").read()); self.assertEqual(len(self.fila()),3)
+        self.roda(video=""); self.assertEqual(len(Meta.chamadas),3)
+        self.livro(timedelta(days=-3)); self.roda(video=""); self.assertEqual(len(self.fila()),2)
+    def test_livro_sem_capa_nao_repete(self):
+        Meta.falha="thumb"; self.livro(timedelta(hours=3)); r=self.roda(); self.assertEqual(r.returncode,1); self.assertIn("sem a capa",r.stdout)
+        n=len(Meta.chamadas); self.assertEqual(self.roda().returncode,0); self.assertEqual(len(Meta.chamadas),n)
     def test_sem_nada_perto_termina(self):
         m,rel=self.modulo(); rel[0]=m.INICIO=datetime(2026,12,27,0,0,tzinfo=timezone.utc); ini=rel[0]
         self.assertEqual(m.vigiar(),[]); self.assertEqual(rel[0],ini)

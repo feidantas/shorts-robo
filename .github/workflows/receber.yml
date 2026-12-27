@@ -20,7 +20,11 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           guardar() {   # pasta, release em rascunho
-            local fs=("$1"/*.mp4)
+            local p fs
+            for p in "$1"/*.mp4.parte00; do   # vídeo grande, enviado em partes
+              cat "${p%00}"[0-9][0-9] > "${p%.parte00}"
+            done
+            fs=("$1"/*.mp4)
             [ ${#fs[@]} -gt 0 ] || return 0
             gh release view "$2" --json isDraft >/dev/null 2>&1 ||
               gh release create "$2" --draft -t "$2 - não publicar" -n "Fila do robô"
