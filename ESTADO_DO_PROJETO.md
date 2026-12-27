@@ -4,7 +4,7 @@ O robô está ligado (`MODO` = `real`). Como ele funciona está no `README.md`.
 
 | Rede | Agendados à mão | Robô |
 |---|---|---|
-| Instagram | 2 a 43, 50 e 51 | 44 a 49 e 52 a 84 |
+| Instagram | 2 a 4, 6 a 43, 50 e 51 | 5, 44 a 49 e 52 a 84 |
 | Threads | 2 a 24, 37 e 40 | 25 a 36, 38, 39 e 41 a 84 |
 | Facebook (Página Prof. Fernando Física) | nenhum | 2 a 21 copiados do Instagram; 22 a 84 pela fila |
 | YouTube | até o 84 | do 85 em diante |
@@ -16,7 +16,7 @@ O nº 1 já saiu nas quatro redes.
 
 ## Ainda só simulado
 - Tirar o vídeo da fila e publicar (primeiro: nº 22, 7/1/2027, 12h, só no Facebook).
-- Threads (primeiro: nº 25, 8/1, 12h) e Instagram (primeiro: nº 44, 14/1, 19h).
+- Threads (primeiro: nº 25, 8/1, 12h) e Instagram (primeiro: nº 5, 28/12, 19h; só no Instagram, a Página recebe a cópia).
 - Envio ao YouTube (primeiro: nº 85, 28/1, 12h).
 
 ## Shorts novos
