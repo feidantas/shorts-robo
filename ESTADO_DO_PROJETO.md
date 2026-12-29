@@ -29,6 +29,7 @@ Há mais Shorts em produção, e todos entram no robô (85 em diante, nas quatro
 ## Livros (27/12/2026)
 Pedido do Fernando: mesma dinâmica dos Shorts, mas única e exclusivamente no YouTube. Regras no `README.md`.
 Janeiro: 60 problemas e 4 vídeos longos do Nussenzveig, de 4 a 31/1. Vídeos na fila (`fila-originais`), posts e capas no repositório desde 27/12, com o ok dele nos textos.
+Mudança de 29/12 (pedido do Fernando, um vídeo longo de cada volume por mês): o 1407000 passou para 17/1, 8h, e o 1303000 para 7/2, 16h. No dia 24/1, 8h, entra o 1102000 (V1, cap. 2), ainda não produzido.
 O primeiro (nº 1302001, 4/1, 8h) sobe em 3/1 e será também o primeiro envio real do robô ao YouTube.
 
 ## A fazer
